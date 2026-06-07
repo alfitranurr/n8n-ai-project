@@ -5,6 +5,7 @@
 [![n8n](https://img.shields.io/badge/n8n-workflow_automation-EA4B71?style=flat-square&logo=n8n)](https://n8n.io)
 [![Docker](https://img.shields.io/badge/Docker-containerized-2496ED?style=flat-square&logo=docker)](https://docker.com)
 [![Ollama](https://img.shields.io/badge/Ollama-local_LLM-000000?style=flat-square)](https://ollama.com)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15-336791?style=flat-square&logo=postgresql)](https://postgresql.org)
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 [![Self Hosted](https://img.shields.io/badge/self--hosted-100%25-1D9E75?style=flat-square)]()
 
@@ -12,7 +13,7 @@
 
 ## 📌 Tentang Project
 
-**AI Content Research & Publishing Engine** adalah sistem otomatisasi yang mengumpulkan artikel terbaru dari sumber-sumber teknologi terpercaya, mengevaluasi relevansinya menggunakan model AI lokal (Llama 3.1), dan mengirimkan ringkasan beserta skor relevansi langsung ke Telegram — setiap hari secara otomatis.
+**AI Content Research & Publishing Engine** adalah sistem otomatisasi konten end-to-end yang mengumpulkan artikel teknologi & AI terbaru dari RSS feed, mengevaluasi relevansinya menggunakan model AI lokal (Llama 3.1), menyimpan hasil ke database, lalu secara otomatis men-generate draft artikel lengkap dan mengirimkannya ke Telegram — setiap hari tanpa intervensi manual.
 
 Seluruh stack berjalan di atas Docker di komputer lokal. Tidak ada data yang dikirim ke server pihak ketiga. Tidak ada biaya API bulanan.
 
@@ -28,12 +29,15 @@ Solusi berbayar seperti Jasper, Surfer SEO, atau ChatGPT Plus membutuhkan langga
 
 ## ✨ Fitur Utama
 
-- **Riset otomatis harian** — Mengambil artikel terbaru dari RSS feed teknologi setiap pagi
-- **Penilaian AI lokal** — Llama 3.1 mengevaluasi relevansi tiap artikel dengan skor 1–10 dan alasan singkat
-- **Notifikasi Telegram real-time** — Hasil kuratasi langsung dikirim ke bot Telegram pribadi
+- **Riset otomatis harian** — Mengambil artikel terbaru dari RSS feed TechCrunch setiap pagi jam 06.00
+- **Penilaian AI lokal** — Llama 3.1 mengevaluasi relevansi tiap artikel dengan skor 1–10 beserta alasan
+- **Filter cerdas** — Hanya artikel dengan skor ≥ 6 yang disimpan ke database
+- **Database terpusat** — Semua ide konten tersimpan di PostgreSQL dengan status tracking
+- **AI Writer otomatis** — Llama 3.1 men-generate draft artikel 400+ kata setiap pagi jam 07.00
+- **Notifikasi Telegram** — Draft artikel lengkap terkirim otomatis ke bot Telegram pribadi
+- **Status tracking** — Artikel yang sudah diproses ditandai `processed` agar tidak diproses ulang
 - **100% self-hosted** — Semua data tersimpan di komputer sendiri, nol ketergantungan cloud
 - **Biaya operasional $0** — Tidak ada API key berbayar, tidak ada langganan bulanan
-- **Modular & mudah dikembangkan** — Setiap workflow berdiri sendiri dan bisa dimodifikasi bebas
 
 ---
 
@@ -50,25 +54,25 @@ Solusi berbayar seperti Jasper, Surfer SEO, atau ChatGPT Plus membutuhkan langga
 │  │   │          │        │              │             │   │
 │  │   │   n8n    │◄──────►│  PostgreSQL  │             │   │
 │  │   │  :5678   │        │    :5432     │             │   │
-│  │   │          │        │              │             │   │
-│  │   └────┬─────┘        └──────────────┘             │   │
-│  │        │                                            │   │
+│  │   │          │        │  content_    │             │   │
+│  │   └────┬─────┘        │  ideas table │             │   │
+│  │        │              └──────────────┘             │   │
 │  └────────┼────────────────────────────────────────────┘   │
 │           │                                                  │
 │           │ host.docker.internal:11434                       │
 │           ▼                                                  │
 │   ┌───────────────┐                                         │
-│   │    Ollama     │  ← Llama 3.1 (4.9 GB, lokal)           │
+│   │    Ollama     │  ← Llama 3.1 8B (4.9 GB, lokal)        │
 │   │   :11434      │                                         │
 │   └───────────────┘                                         │
 │                                                             │
 └─────────────────────────────────────────────────────────────┘
                           │
-                          │ HTTPS (Telegram API)
+                          │ HTTPS (Telegram Bot API)
                           ▼
                   ┌───────────────┐
-                  │   Telegram    │
-                  │   Bot API     │
+                  │  AI Research  │
+                  │     Bot       │
                   └───────────────┘
 ```
 
@@ -76,46 +80,111 @@ Solusi berbayar seperti Jasper, Surfer SEO, atau ChatGPT Plus membutuhkan langga
 
 ## 🔄 Alur Workflow 1 — Content Research Bot
 
+> Berjalan otomatis setiap hari jam **06.00**
+
 ```
 ┌─────────────────┐
 │  Schedule       │
 │  Trigger        │  ← Setiap hari jam 06.00
-│  (06:00 daily)  │
 └────────┬────────┘
          │
          ▼
 ┌─────────────────┐
 │  HTTP Request   │
 │  GET RSS Feed   │  ← TechCrunch (artikel teknologi & AI terbaru)
-│  (XML format)   │
 └────────┬────────┘
          │
          ▼
 ┌─────────────────┐
 │  XML Node       │
-│  XML → JSON     │  ← Parse RSS feed menjadi data terstruktur
+│  XML → JSON     │  ← Parse RSS menjadi data terstruktur
 └────────┬────────┘
          │
          ▼
 ┌─────────────────┐
-│  Split Out      │
-│  Per artikel    │  ← Pisah tiap artikel menjadi item terpisah
+│  Split Out      │  ← Pisah tiap artikel menjadi item terpisah
 └────────┬────────┘
-         │ (N items)
+         │ (~20 items)
          ▼
 ┌─────────────────┐
 │  HTTP Request   │
-│  POST Ollama    │  ← Kirim judul ke Llama 3.1 untuk scoring
-│  /api/generate  │     "SKOR: X | ALASAN: ..."
+│  POST Ollama    │  ← Scoring: "SKOR: X | ALASAN: ..."
 └────────┬────────┘
          │
          ▼
 ┌─────────────────┐
-│  Telegram       │
-│  Send Message   │  ← Kirim notifikasi ke bot pribadi
-│  (per artikel)  │
+│  Code (JS)      │  ← Parse skor & alasan dari response AI
+└────────┬────────┘
+         │
+         ▼
+┌─────────────────┐
+│  Filter         │  ← Hanya loloskan artikel skor ≥ 6
+└────────┬────────┘
+         │ (~11 items)
+         ▼
+┌─────────────────┐
+│  PostgreSQL     │  ← Simpan ke tabel content_ideas (status: new)
 └─────────────────┘
 ```
+
+---
+
+## 🔄 Alur Workflow 2 — AI Writer Pipeline
+
+> Berjalan otomatis setiap hari jam **07.00**
+
+```
+┌─────────────────┐
+│  Schedule       │
+│  Trigger        │  ← Setiap hari jam 07.00
+└────────┬────────┘
+         │
+         ▼
+┌─────────────────┐
+│  PostgreSQL     │
+│  SELECT 1 row   │  ← Ambil artikel skor tertinggi, status = new
+└────────┬────────┘
+         │ (1 item)
+         ▼
+┌─────────────────┐
+│  HTTP Request   │
+│  POST Ollama    │  ← Generate artikel 400+ kata berbahasa Indonesia
+└────────┬────────┘
+         │
+         ▼
+┌─────────────────┐
+│  Edit Fields    │  ← Rapikan: field artikel & topik
+└────────┬────────┘
+         │
+         ▼
+┌─────────────────┐
+│  PostgreSQL     │
+│  UPDATE status  │  ← Tandai artikel sebagai processed
+└────────┬────────┘
+         │
+         ▼
+┌─────────────────┐
+│  Telegram       │  ← Kirim draft artikel ke AI Research Bot
+└─────────────────┘
+```
+
+---
+
+## 🗄️ Skema Database
+
+```sql
+CREATE TABLE content_ideas (
+  id         SERIAL PRIMARY KEY,
+  judul      TEXT NOT NULL,
+  link       TEXT,
+  skor       INTEGER,
+  alasan     TEXT,
+  status     VARCHAR(20) DEFAULT 'new',
+  created_at TIMESTAMP DEFAULT NOW()
+);
+```
+
+**Status lifecycle:** `new` → `processed`
 
 ---
 
@@ -123,12 +192,12 @@ Solusi berbayar seperti Jasper, Surfer SEO, atau ChatGPT Plus membutuhkan langga
 
 | Komponen | Teknologi | Versi | Fungsi |
 |---|---|---|---|
-| Workflow Engine | n8n | Latest | Orkestrasi semua automation |
-| AI / LLM | Ollama + Llama 3.1 | 8B | Evaluasi & generate konten lokal |
-| Database | PostgreSQL | 15 | Simpan workflow data & eksekusi log |
-| Notification | Telegram Bot API | — | Deliver hasil riset ke user |
+| Workflow Engine | n8n | 2.23.4 | Orkestrasi semua automation |
+| AI / LLM | Ollama + Llama 3.1 | 8B | Scoring & generate konten lokal |
+| Database | PostgreSQL | 15 | Simpan ide konten & status tracking |
+| Notification | Telegram Bot API | — | Deliver draft artikel ke user |
 | Container | Docker + Compose | Latest | Isolasi & manajemen service |
-| OS | Windows 10/11 (WSL2) | — | Host environment |
+| OS | Windows 10/11 + WSL2 | — | Host environment |
 
 ---
 
@@ -138,7 +207,7 @@ Solusi berbayar seperti Jasper, Surfer SEO, atau ChatGPT Plus membutuhkan langga
 |---|---|---|
 | OS | Windows 10 64-bit | Windows 11 64-bit |
 | RAM | 8 GB | 16 GB |
-| Storage | 20 GB kosong | 40 GB kosong |
+| Storage | 25 GB kosong | 40 GB kosong |
 | WSL2 | Aktif | Aktif |
 | Docker Desktop | Terinstall | Versi terbaru |
 
@@ -146,22 +215,34 @@ Solusi berbayar seperti Jasper, Surfer SEO, atau ChatGPT Plus membutuhkan langga
 
 ## 🚀 Instalasi
 
-### 1. Clone repository
+### 1. Aktifkan WSL2
+
+Buka PowerShell sebagai Administrator:
+
+```powershell
+wsl --install
+```
+
+Restart Windows setelah selesai.
+
+### 2. Install Docker Desktop
+
+Download dari [docker.com](https://docker.com/products/docker-desktop). Pastikan centang **"Use WSL 2 instead of Hyper-V"** saat instalasi.
+
+### 3. Clone repository
 
 ```bash
 git clone https://github.com/alfitranurr/n8n-ai-project.git
 cd n8n-ai-project
 ```
 
-### 2. Jalankan Docker Compose
+### 4. Jalankan Docker Compose
 
 ```bash
 docker compose up -d
 ```
 
-Docker akan mengunduh semua image yang dibutuhkan (~500 MB). Tunggu hingga selesai.
-
-### 3. Verifikasi service berjalan
+### 5. Verifikasi service berjalan
 
 ```bash
 docker compose ps
@@ -169,33 +250,57 @@ docker compose ps
 
 Semua service harus berstatus `Up`.
 
-### 4. Install Ollama & download model
+### 6. Install Ollama & download model
 
-Download Ollama dari [ollama.com](https://ollama.com), lalu jalankan:
+Download Ollama dari [ollama.com](https://ollama.com), lalu:
 
 ```bash
-# Untuk RAM 8 GB
-ollama pull mistral
-
-# Untuk RAM 16 GB (lebih akurat)
+# RAM 16 GB — model utama project ini
 ollama pull llama3.1
+
+# RAM 8 GB — alternatif lebih ringan
+ollama pull mistral
 ```
 
-### 5. Akses n8n
+### 7. Buat tabel database
+
+```bash
+docker exec -it n8n-ai-project-postgres-1 psql -U n8nuser -d n8ndb
+```
+
+```sql
+CREATE TABLE content_ideas (
+  id SERIAL PRIMARY KEY,
+  judul TEXT NOT NULL,
+  link TEXT,
+  skor INTEGER,
+  alasan TEXT,
+  status VARCHAR(20) DEFAULT 'new',
+  created_at TIMESTAMP DEFAULT NOW()
+);
+\q
+```
+
+### 8. Akses n8n & import workflow
 
 ```
 http://localhost:5678
 ```
 
-Buat akun owner pada setup pertama, lalu import workflow dari folder `/workflows`.
+Buat akun owner, lalu import workflow dari folder `/workflows`.
+
+### 9. Setup Telegram Bot
+
+1. Buka [@BotFather](https://t.me/BotFather) → `/newbot`
+2. Simpan **Bot Token**
+3. Dapatkan **Chat ID** via `https://api.telegram.org/bot<TOKEN>/getUpdates`
+4. Masukkan di node Telegram dalam n8n
 
 ---
 
 ## ⚙️ Konfigurasi
 
-### Environment Variables
-
-Sesuaikan nilai berikut di `docker-compose.yml` sebelum deploy:
+Sesuaikan nilai berikut di `docker-compose.yml`:
 
 ```yaml
 POSTGRES_PASSWORD: ganti_dengan_password_aman
@@ -203,23 +308,14 @@ N8N_BASIC_AUTH_USER: admin
 N8N_BASIC_AUTH_PASSWORD: ganti_dengan_password_aman
 ```
 
-### Telegram Bot
-
-1. Buat bot baru via [@BotFather](https://t.me/BotFather) → `/newbot`
-2. Simpan **Bot Token** yang diberikan
-3. Dapatkan **Chat ID** via `https://api.telegram.org/bot<TOKEN>/getUpdates`
-4. Masukkan kedua nilai tersebut di node Telegram dalam n8n
-
 ### RSS Feed Sources
 
-Default feed yang digunakan di Workflow 1:
-
+Default:
 ```
 https://techcrunch.com/feed/
 ```
 
-Feed alternatif yang bisa ditambahkan:
-
+Alternatif:
 ```
 https://www.theverge.com/rss/index.xml
 https://feeds.arstechnica.com/arstechnica/technology-lab
@@ -234,20 +330,21 @@ https://www.wired.com/feed/rss
 n8n-ai-project/
 ├── docker-compose.yml      # Konfigurasi semua Docker service
 ├── README.md               # Dokumentasi project
-├── n8n_data/               # Data & credentials n8n (auto-generated)
-├── postgres_data/          # Data PostgreSQL (auto-generated)
+├── .gitignore              # Exclude data sensitif dari Git
+├── n8n_data/               # Data & credentials n8n (auto-generated, git-ignored)
+├── postgres_data/          # Data PostgreSQL (auto-generated, git-ignored)
 └── workflows/              # Export JSON workflow n8n
     ├── workflow-1-content-research-bot.json
-    ├── workflow-2-ai-writer-pipeline.json        (coming soon)
-    └── workflow-3-human-in-loop-review.json      (coming soon)
+    ├── workflow-2-ai-writer-pipeline.json
+    └── workflow-3-human-in-loop-review.json   (coming soon)
 ```
 
 ---
 
 ## 🗺️ Roadmap
 
-- [x] **Workflow 1** — Content Research Bot (RSS → AI Scoring → Telegram)
-- [ ] **Workflow 2** — AI Writer Pipeline (Brief → Llama 3.1 → Draft artikel)
+- [x] **Workflow 1** — Content Research Bot (RSS → AI Scoring → Filter → PostgreSQL)
+- [x] **Workflow 2** — AI Writer Pipeline (DB → Llama 3.1 → Draft Artikel → Telegram)
 - [ ] **Workflow 3** — Human-in-loop Review (Telegram approval → Auto publish)
 - [ ] **Workflow 4** — Analytics & Weekly Report (Statistik → AI insight → Telegram)
 - [ ] **WordPress integration** — Auto publish artikel yang diapprove
@@ -275,6 +372,13 @@ docker compose restart n8n
 
 # Cek penggunaan resource
 docker stats
+
+# Akses database langsung
+docker exec -it n8n-ai-project-postgres-1 psql -U n8nuser -d n8ndb
+
+# Lihat 5 artikel terbaru di database
+docker exec -it n8n-ai-project-postgres-1 psql -U n8nuser -d n8ndb -c \
+  "SELECT id, judul, skor, status FROM content_ideas ORDER BY skor DESC LIMIT 5;"
 ```
 
 ---
@@ -288,10 +392,19 @@ Gunakan `http://host.docker.internal:11434` bukan `http://localhost:11434` di da
 Cek log dengan `docker compose logs` dan pastikan port 5678 dan 5432 tidak dipakai aplikasi lain.
 
 **Model AI lambat merespons**
-Normal untuk RAM 8 GB. Gunakan model `mistral` yang lebih ringan dibanding `llama3.1`.
+Normal untuk RAM 8 GB. Gunakan model `mistral` sebagai alternatif yang lebih ringan.
 
 **WSL2 error saat install Docker**
 Jalankan `wsl --install` di PowerShell Administrator, lalu restart Windows.
+
+**Duplikat artikel di database**
+Jalankan workflow 1 hanya sekali per hari sesuai jadwal. Jika test manual, hapus data lama dulu:
+```sql
+DELETE FROM content_ideas WHERE created_at::date = CURRENT_DATE;
+```
+
+**Telegram error karakter spesial**
+Gunakan Parse Mode `Markdown (Legacy)` bukan `MarkdownV2` di node Telegram.
 
 ---
 
@@ -311,6 +424,6 @@ Builder · Automator · Lifelong Learner
 ---
 
 <div align="center">
-  <sub>Built with ❤️ using n8n · Ollama · Docker · Llama 3.1</sub><br>
+  <sub>Built with ❤️ using n8n · Ollama · Docker · PostgreSQL · Llama 3.1</sub><br>
   <sub>100% Self-Hosted · 100% Free · 100% Private</sub>
 </div>
