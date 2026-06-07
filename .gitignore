@@ -1,0 +1,11 @@
+# Data folders - contains credentials & database
+n8n_data/
+postgres_data/
+
+# Environment & secrets
+.env
+*.env
+
+# Misc
+Docker Command.txt
+*.log
